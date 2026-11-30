@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gemelo Digital HMI — Cortadora de Queso (Wire Cutter 3D)</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background: #0a0e17;
+    color: #e0e0e0;
+    overflow-x: hidden;
+  }
+
+  .header {
+    background: linear-gradient(135deg, #1a1f35 0%, #0d1220 100%);
+    padding: 12px 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 2px solid #f0a500;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  .header h1 {
+    font-size: 1.3rem;
+    color: #f0a500;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .header-controls { display: flex; gap: 12px; align-items: center; }
+  .mode-select {
+    background: #1e2540; color: #e0e0e0; border: 1px solid #f0a500;
+    padding: 6px 14px; border-radius: 6px; font-size: 0.85rem; cursor: pointer;
+  }
+  .mode-badge {
+    background: #2ecc71; color: #000; padding: 5px 14px;
+    border-radius: 20px; font-weight: bold; font-size: 0.8rem; letter-spacing: 1px;
+  }
+
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    padding: 16px;
+    max-width: 1920px;
+    margin: 0 auto;
+  }
+
+  .panel {
+    background: #111827;
+    border: 1px solid #1e2a45;
+    border-radius: 12px;
+    padding: 18px;
+    position: relative;
+  }
+  .panel-title {
+    font-size: 1.05rem; font-weight: 700; color: #f0a500;
+    margin-bottom: 14px; display: flex; align-items: center; gap: 8px;
+  }
+  .panel-title::before {
+    content: ''; width: 4px; height: 18px; background: #f0a500; border-radius: 2px;
+  }
+
+  .viewport-panel { min-height: 480px; }
+  #three-canvas {
+    width: 100%; height: 440px;
+    border-radius: 8px; background: #0a0f1a; cursor: grab;
+  }
+  #three-canvas:active { cursor: grabbing; }
+
+  .legend-box {
+    position: absolute; top: 55px; left: 28px;
+    background: rgba(10,14,23,0.92); border: 1px solid #2a3555;
+    border-radius: 8px; padding: 10px 14px; font-size: 0.78rem; z-index: 10;
+  }
+  .legend-item { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+  .legend-color { width: 14px; height: 14px; border-radius: 3px; }
+
+  .telemetry-cards {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px;
+  }
+  .t-card {
+    background: #0d1220; border: 1px solid #1e2a45;
+    border-radius: 8px; padding: 12px 10px; text-align: center;
+  }
+  .t-card-label { font-size: 0.7rem; color: #8892a8; margin-bottom: 4px; }
+  .t-card-value { font-size: 1.5rem; font-weight: 700; font-family: 'Courier New', monospace; }
+  .t-card-unit { font-size: 0.65rem; color: #6b7a99; margin-top: 2px; }
+  .val-blue { color: #3498db; } .val-green { color: #2ecc71; }
+  .val-orange { color: #f0a500; } .val-red { color: #e74c3c; } .val-cyan { color: #00d2ff; }
+
+  .telemetry-table { width: 100%; font-size: 0.82rem; border-collapse: collapse; }
+  .telemetry-table td { padding: 5px 8px; border-bottom: 1px solid #1a2240; }
+  .telemetry-table td:last-child { text-align: right; font-family: 'Courier New', monospace; font-weight: 600; }
+  .status-badge { display: inline-block; padding: 2px 10px; border-radius: 10px; font-size: 0.75rem; font-weight: 700; }
+  .status-ready { background: #2ecc71; color: #000; }
+  .status-cutting { background: #f0a500; color: #000; }
+  .status-stopped { background: #e74c3c; color: #fff; }
+
+  .controls-panel { grid-column: 1 / 3; }
+  .controls-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+  .control-group { background: #0d1220; border: 1px solid #1e2a45; border-radius: 8px; padding: 14px; }
+  .control-group h4 { color: #f0a500; font-size: 0.85rem; margin-bottom: 10px; }
+  .slider-row { display: flex; align-items: center; justify-content: space-between; margin: 8px 0; font-size: 0.8rem; }
+  .slider-row label { color: #8892a8; flex: 1; }
+  .slider-row input[type="range"] { flex: 1.5; margin: 0 10px; accent-color: #f0a500; height: 6px; }
+  .slider-row .slider-val { color: #f0a500; font-family: 'Courier New', monospace; font-weight: 700; min-width: 60px; text-align: right; }
+
+  .btn-row { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  .btn {
+    padding: 10px 22px; border: none; border-radius: 8px; font-weight: 700;
+    font-size: 0.85rem; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s;
+  }
+  .btn:hover { transform: translateY(-1px); filter: brightness(1.15); }
+  .btn-green { background: #2ecc71; color: #000; }
+  .btn-red { background: #e74c3c; color: #fff; }
+  .btn-blue { background: #3498db; color: #fff; }
+  .btn-orange { background: #f0a500; color: #000; }
+  .btn-dark { background: #1e2540; color: #e0e0e0; border: 1px solid #2a3555; }
+
+  .math-panel { background: #111827; border: 1px solid #1e2a45; border-radius: 12px; padding: 18px; margin: 0 16px 16px; }
+  .math-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .math-eq { background: #0d1220; border: 1px solid #1e2a45; border-radius: 8px; padding: 12px; font-size: 0.85rem; }
+  .math-eq .eq-num { color: #f0a500; font-weight: 700; margin-right: 6px; }
+
+  .charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 0 16px 16px; }
+  .chart-box { background: #111827; border: 1px solid #1e2a45; border-radius: 12px; padding: 18px; }
+
+  .progress-container { margin: 10px 0; }
+  .progress-bar { width: 100%; height: 8px; background: #1e2a45; border-radius: 4px; overflow: hidden; }
+  .progress-fill { height: 100%; background: linear-gradient(90deg, #f0a500, #2ecc71); border-radius: 4px; transition: width 0.5s; }
+
+  .capture-btn { position: fixed; bottom: 20px; right: 20px; z-index: 200; }
+
+  @media (max-width: 1024px) {
+    .main-grid { grid-template-columns: 1fr; }
+    .controls-grid { grid-template-columns: 1fr; }
+    .math-grid { grid-template-columns: 1fr; }
+    .charts-row { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>🧀 Gemelo Digital HMI — Cortadora de Queso (Wire Cutter 3D)</h1>
+  <div class="header-controls">
+    <select class="mode-select" id="modeSelect">
+      <option value="sim">🖥️ Modo Simulación (Sin Hardware)</option>
+      <option value="live">📡 Modo En Vivo (ESP32 IoT)</option>
+    </select>
+    <span class="mode-badge" id="modeBadge">MODO SIMULACIÓN</span>
+  </div>
+</div>
+
+<div class="main-grid">
+  <div class="panel viewport-panel">
+    <div class="panel-title">Vista 3D — Cortadora de Alambre</div>
+    <div class="legend-box">
+      <div class="legend-item"><div class="legend-color" style="background:#F5DEB3"></div> Bloque de Queso</div>
+      <div class="legend-item"><div class="legend-color" style="background:#C0C0C0"></div> Marco Cortador</div>
+      <div class="legend-item"><div class="legend-color" style="background:#FFD700"></div> Alambres de Corte</div>
+      <div class="legend-item"><div class="legend-color" style="background:#4a5568"></div> Base / Plataforma</div>
+      <div class="legend-item"><div class="legend-color" style="background:#e74c3c"></div> Guías Verticales</div>
+      <div class="legend-item"><div class="legend-color" style="background:#2ecc71"></div> Manivela / Motor</div>
+      <div class="legend-item"><div class="legend-color" style="background:#8B4513"></div> Caja Motor Trasera</div>
+    </div>
+    <canvas id="three-canvas"></canvas>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">Telemetría en Vivo (Sensores)</div>
+    <div class="telemetry-cards">
+      <div class="t-card">
+        <div class="t-card-label">Fuerza de Corte F_c</div>
+        <div class="t-card-value val-blue" id="valForce">0.00</div>
+        <div class="t-card-unit">N</div>
+      </div>
+      <div class="t-card">
+        <div class="t-card-label">Velocidad v_c</div>
+        <div class="t-card-value val-green" id="valSpeed">0.0</div>
+        <div class="t-card-unit">mm/s</div>
+      </div>
+      <div class="t-card">
+        <div class="t-card-label">Tensión Alambre T_w</div>
+        <div class="t-card-value val-orange" id="valTension">0.00</div>
+        <div class="t-card-unit">N</div>
+      </div>
+      <div class="t-card">
+        <div class="t-card-label">Profundidad de Corte d</div>
+        <div class="t-card-value val-cyan" id="valDepth">0</div>
+        <div class="t-card-unit">mm</div>
+      </div>
+      <div class="t-card">
+        <div class="t-card-label">N° de Cortes n_c</div>
+        <div class="t-card-value val-blue" id="valCuts">0</div>
+        <div class="t-card-unit">cortes</div>
+      </div>
+      <div class="t-card">
+        <div class="t-card-label">Energía E_c</div>
+        <div class="t-card-value val-orange" id="valEnergy">0.0000</div>
+        <div class="t-card-unit">J</div>
+      </div>
+    </div>
+
+    <table class="telemetry-table">
+      <tr><td>Etapa / Estado Proceso:</td><td><span class="status-badge status-ready" id="statusBadge">LISTO PARA CORTAR</span></td></tr>
+      <tr><td>Dimensiones Queso (L×W×H):</td><td id="valDims">200 × 100 × 80 mm</td></tr>
+      <tr><td>Espesor de Rebanada (t_s):</td><td id="valSlice">10.0 mm</div></td></tr>
+      <tr><td>⚡ Potencia P_c | Torque τ:</td><td id="valPower">0.0 W | 0.00 N·m</td></tr>
+      <tr><td>📐 Deflexión Alambre (δ):</td><td id="valDeflection">0.000 mm</td></tr>
+      <tr><td>🧀 Volumen Cortado (V_c):</td><td id="valVolume">0.00 cm³ (0% completado)</td></tr>
+    </table>
+
+    <div class="progress-container">
+      <div style="display:flex;justify-content:space-between;font-size:0.75rem;color:#8892a8;margin-bottom:4px;">
+        <span>Progreso de Corte</span><span id="progressPct">0%</span>
+      </div>
+      <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:0%"></div></div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn btn-green" onclick="startSimulation()">▶ Iniciar Simulación</button>
+      <button class="btn btn-red" onclick="stopSimulation()">⏹ Detener</button>
+      <button class="btn btn-orange" onclick="simulateJam()">⚠ Simular Atasco</button>
+      <button class="btn btn-dark" onclick="resetSimulation()">🔄 Reset</button>
+      <button class="btn btn-blue" onclick="captureScreenshot()">📸 Captura</button>
+    </div>
+  </div>
+</div>
+
+<div class="controls-panel panel" style="margin:0 16px 16px;">
+  <div class="panel-title">Panel de Control — Parámetros de Corte</div>
+  <div class="controls-grid">
+    <div class="control-group">
+      <h4>🧀 Geometría del Queso</h4>
+      <div class="slider-row"><label>Largo (L)</label><input type="range" id="slCheeseL" min="50" max="400" value="200" oninput="updateParams()"><span class="slider-val" id="svCheeseL">200 mm</span></div>
+      <div class="slider-row"><label>Ancho (W)</label><input type="range" id="slCheeseW" min="30" max="200" value="100" oninput="updateParams()"><span class="slider-val" id="svCheeseW">100 mm</span></div>
+      <div class="slider-row"><label>Alto (H)</label><input type="range" id="slCheeseH" min="20" max="200" value="80" oninput="updateParams()"><span class="slider-val" id="svCheeseH">80 mm</span></div>
+      <div class="slider-row"><label>Espesor Rebanada (t_s)</label><input type="range" id="slSlice" min="2" max="30" value="10" step="0.5" oninput="updateParams()"><span class="slider-val" id="svSlice">10.0 mm</span></div>
+    </div>
+    <div class="control-group">
+      <h4>⚙️ Parámetros de Corte</h4>
+      <div class="slider-row"><label>Velocidad Corte (v_c)</label><input type="range" id="slSpeed" min="1" max="100" value="25" oninput="updateParams()"><span class="slider-val" id="svSpeed">25 mm/s</span></div>
+      <div class="slider-row"><label>Tensión Alambre (T_w)</label><input type="range" id="slTension" min="5" max="200" value="50" oninput="updateParams()"><span class="slider-val" id="svTension">50 N</span></div>
+      <div class="slider-row"><label>Diámetro Alambre (d_w)</label><input type="range" id="slWireD" min="0.1" max="2.0" value="0.5" step="0.1" oninput="updateParams()"><span class="slider-val" id="svWireD">0.5 mm</span></div>
+      <div class="slider-row"><label>N° Alambres (n_w)</label><input type="range" id="slWires" min="1" max="20" value="5" oninput="updateParams()"><span class="slider-val" id="svWires">5</span></div>
+    </div>
+    <div class="control-group">
+      <h4>🔬 Propiedades del Material</h4>
+      <div class="slider-row"><label>Resistencia Corte (σ_c)</label><input type="range" id="slSigma" min="10" max="500" value="150" oninput="updateParams()"><span class="slider-val" id="svSigma">150 kPa</span></div>
+      <div class="slider-row"><label>Módulo Elasticidad (E)</label><input type="range" id="slElastic" min="100" max="5000" value="1000" oninput="updateParams()"><span class="slider-val" id="svElastic">1000 kPa</span></div>
+      <div class="slider-row"><label>Densidad Queso (ρ)</label><input type="range" id="slDensity" min="800" max="1300" value="1050" oninput="updateParams()"><span class="slider-val" id="svDensity">1050 kg/m³</span></div>
+      <div class="slider-row"><label>Temp. Queso (T_q)</label><input type="range" id="slTemp" min="2" max="25" value="8" oninput="updateParams()"><span class="slider-val" id="svTemp">8 °C</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="math-panel">
+  <div class="panel-title">Modelo Matemático del Gemelo Digital (Ec. 1 – 8)</div>
+  <div class="math-grid">
+    <div class="math-eq"><span class="eq-num">(1)</span> Fuerza de corte: <div id="eq1"></div></div>
+    <div class="math-eq"><span class="eq-num">(2)</span> Tensión en alambre: <div id="eq2"></div></div>
+    <div class="math-eq"><span class="eq-num">(3)</span> Deflexión alambre: <div id="eq3"></div></div>
+    <div class="math-eq"><span class="eq-num">(4)</span> Potencia de corte: <div id="eq4"></div></div>
+    <div class="math-eq"><span class="eq-num">(5)</span> Energía total: <div id="eq5"></div></div>
+    <div class="math-eq"><span class="eq-num">(6)</span> N° rebanadas: <div id="eq6"></div></div>
+    <div class="math-eq"><span class="eq-num">(7)</span> Volumen cortado: <div id="eq7"></div></div>
+    <div class="math-eq"><span class="eq-num">(8)</span> Esfuerzo cortante: <div id="eq8"></div></div>
+  </div>
+</div>
+
+<div class="charts-row">
+  <div class="chart-box"><div class="panel-title">Curva Dinámica: Fuerza F_c (N) y Profundidad d (mm)</div><canvas id="chartForce"></canvas></div>
+  <div class="chart-box"><div class="panel-title">Evolución: Energía E_c (J) y N° Cortes</div><canvas id="chartEnergy"></canvas></div>
+</div>
+
+<button class="btn btn-blue capture-btn" onclick="captureScreenshot()">📸 Capturar Pantalla</button>
+
+<script>
+const state = {
+  running: false, jammed: false, time: 0, cutDepth: 0, numCuts: 0,
+  energy: 0, force: 0, speed: 0, tension: 0, deflection: 0,
+  power: 0, torque: 0, volume: 0, progress: 0,
+  animFrame: null, cutterY: 0,
+};
+
+let scene, camera, renderer;
+let cheeseMain, cheeseSlice, cutterFrame, wireMeshes = [];
+let guideMeshes = [], crankMesh, motorBox, basePlatform;
+let screwShaft, screwHandle;
+
+function initThree() {
+  const canvas = document.getElementById('three-canvas');
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0a0f1a);
+  scene.fog = new THREE.Fog(0x0a0f1a, 500, 1200);
+
+  camera = new THREE.PerspectiveCamera(40, w / h, 1, 3000);
+  camera.position.set(280, 320, 420);
+  camera.lookAt(0, 40, 0);
+
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setSize(w, h);
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  // Lights
+  scene.add(new THREE.AmbientLight(0x404060, 0.7));
+  const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
+  dirLight.position.set(200, 400, 250);
+  dirLight.castShadow = true;
+  dirLight.shadow.mapSize.set(2048, 2048);
+  dirLight.shadow.camera.near = 10;
+  dirLight.shadow.camera.far = 1000;
+  dirLight.shadow.camera.left = -300;
+  dirLight.shadow.camera.right = 300;
+  dirLight.shadow.camera.top = 300;
+  dirLight.shadow.camera.bottom = -300;
+  scene.add(dirLight);
+
+  const pointLight = new THREE.PointLight(0xf0a500, 0.5, 600);
+  pointLight.position.set(-150, 250, -150);
+  scene.add(pointLight);
+
+  // Grid floor
+  const gridHelper = new THREE.GridHelper(800, 40, 0x1e2a45, 0x151d30);
+  gridHelper.position.y = -20;
+  scene.add(gridHelper);
+
+  buildAll();
+
+  // Mouse orbit
+  let isDragging = false, prevX = 0, prevY = 0;
+  let camTheta = 0.5, camPhi = 0.9, camR = 550;
+
+  canvas.addEventListener('mousedown', e => { isDragging = true; prevX = e.clientX; prevY = e.clientY; });
+  canvas.addEventListener('mousemove', e => {
+    if (!isDragging) return;
+    camTheta -= (e.clientX - prevX) * 0.004;
+    camPhi -= (e.clientY - prevY) * 0.004;
+    camPhi = Math.max(0.2, Math.min(Math.PI - 0.2, camPhi));
+    prevX = e.clientX; prevY = e.clientY;
+    updateCamera(camTheta, camPhi, camR);
+  });
+  canvas.addEventListener('mouseup', () => isDragging = false);
+  canvas.addEventListener('mouseleave', () => isDragging = false);
+  canvas.addEventListener('wheel', e => {
+    camR += e.deltaY * 0.4;
+    camR = Math.max(250, Math.min(1000, camR));
+    updateCamera(camTheta, camPhi, camR);
+  });
+
+  // Touch support
+  canvas.addEventListener('touchstart', e => { isDragging = true; prevX = e.touches[0].clientX; prevY = e.touches[0].clientY; });
+  canvas.addEventListener('touchmove', e => {
+    if (!isDragging) return;
+    e.preventDefault();
+    camTheta -= (e.touches[0].clientX - prevX) * 0.004;
+    camPhi -= (e.touches[0].clientY - prevY) * 0.004;
+    camPhi = Math.max(0.2, Math.min(Math.PI - 0.2, camPhi));
+    prevX = e.touches[0].clientX; prevY = e.touches[0].clientY;
+    updateCamera(camTheta, camPhi, camR);
+  }, { passive: false });
+  canvas.addEventListener('touchend', () => isDragging = false);
+
+  function updateCamera(theta, phi, r) {
+    camera.position.set(
+      r * Math.sin(phi) * Math.cos(theta),
+      r * Math.cos(phi) + 60,
+      r * Math.sin(phi) * Math.sin(theta)
+    );
+    camera.lookAt(0, 40, 0);
+  }
+
+  animate();
+}
+
+function buildAll() {
+  // Clear previous
+  [cheeseMain, cheeseSlice, cutterFrame, basePlatform, motorBox, screwShaft, screwHandle].forEach(m => { if(m) scene.remove(m); });
+  guideMeshes.forEach(g => scene.remove(g));
+  wireMeshes.forEach(w => scene.remove(w));
+
+  const L = +document.getElementById('slCheeseL').value;
+  const W = +document.getElementById('slCheeseW').value;
+  const H = +document.getElementById('slCheeseH').value;
+  const nWires = +document.getElementById('slWires').value;
+
+  // === BASE PLATFORM (larger than cheese) ===
+  const baseW = L + 80, baseD = W + 80;
+  const baseGeo = new THREE.BoxGeometry(baseW, 15, baseD);
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x4a5568, roughness: 0.6, metalness: 0.3 });
+  basePlatform = new THREE.Mesh(baseGeo, baseMat);
+  basePlatform.position.set(0, -7.5, 0);
+  basePlatform.receiveShadow = true;
+  scene.add(basePlatform);
+
+  // Platform edge detail
+  const edgeGeo = new THREE.BoxGeometry(baseW + 10, 3, baseD + 10);
+  const edgeMat = new THREE.MeshStandardMaterial({ color: 0x3a4558, roughness: 0.7 });
+  const edge = new THREE.Mesh(edgeGeo, edgeMat);
+  edge.position.set(0, -16, 0);
+  scene.add(edge);
+
+  // === CHEESE BLOCK (main body - gets smaller as cut progresses) ===
+  const cheeseGeo = new THREE.BoxGeometry(L, H, W);
+  const cheeseMat = new THREE.MeshStandardMaterial({ color: 0xF5DEB3, roughness: 0.4, metalness: 0.05 });
+  cheeseMain = new THREE.Mesh(cheeseGeo, cheeseMat);
+  cheeseMain.position.set(0, H / 2, 0);
+  cheeseMain.castShadow = true;
+  cheeseMain.receiveShadow = true;
+  scene.add(cheeseMain);
+
+  // Cheese holes (texture)
+  const holeGeo = new THREE.SphereGeometry(1.5, 6, 6);
+  const holeMat = new THREE.MeshStandardMaterial({ color: 0xE8D5A3 });
+  for (let i = 0; i < 20; i++) {
+    const hole = new THREE.Mesh(holeGeo, holeMat);
+    hole.position.set(
+      (Math.random() - 0.5) * L * 0.8,
+      (Math.random() - 0.5) * H * 0.8 + H / 2,
+      (Math.random() - 0.5) * W * 0.8
+    );
+    hole.scale.set(1 + Math.random() * 1.5, 0.5 + Math.random() * 0.8, 1 + Math.random() * 1.5);
+    cheeseMain.add(hole);
+  }
+
+  // === CUT SLICE (the piece being cut off) ===
+  const ts = +document.getElementById('slSlice').value;
+  const sliceGeo = new THREE.BoxGeometry(L, ts, W);
+  const sliceMat = new THREE.MeshStandardMaterial({ color: 0xFAEBD7, roughness: 0.4, metalness: 0.05 });
+  cheeseSlice = new THREE.Mesh(sliceGeo, sliceMat);
+  cheeseSlice.position.set(0, H + ts / 2, 0);
+  cheeseSlice.castShadow = true;
+  cheeseSlice.visible = false;
+  scene.add(cheeseSlice);
+
+  // === MOTOR BOX (back of machine) ===
+  const motorW = 80, motorH = 100, motorD = 70;
+  const motorGeo = new THREE.BoxGeometry(motorW, motorH, motorD);
+  const motorMat = new THREE.MeshStandardMaterial({ color: 0x8B4513, roughness: 0.5, metalness: 0.4 });
+  motorBox = new THREE.Mesh(motorGeo, motorMat);
+  motorBox.position.set(0, motorH / 2 - 10, -W / 2 - motorD / 2 - 10);
+  motorBox.castShadow = true;
+  scene.add(motorBox);
+
+  // Motor ventilation holes
+  const ventGeo = new THREE.CylinderGeometry(3, 3, 5, 8);
+  const ventMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2a });
+  for (let i = 0; i < 6; i++) {
+    const vent = new THREE.Mesh(ventGeo, ventMat);
+    vent.rotation.x = Math.PI / 2;
+    vent.position.set(
+      (Math.random() - 0.5) * 50,
+      20 + Math.random() * 40,
+      -W / 2 - motorD - 12
+    );
+    scene.add(vent);
+  }
+
+  // === SCREW SHAFT (tornillo sinfín vertical) ===
+  const screwH = H + 120;
+  const screwGeo = new THREE.CylinderGeometry(6, 6, screwH, 12);
+  const screwMat = new THREE.MeshStandardMaterial({ color: 0x888888, metalness: 0.9, roughness: 0.2 });
+  screwShaft = new THREE.Mesh(screwGeo, screwMat);
+  screwShaft.position.set(L / 2 + 30, screwH / 2 - 10, 0);
+  screwShaft.castShadow = true;
+  scene.add(screwShaft);
+
+  // Screw threads (visual)
+  for (let i = 0; i < 20; i++) {
+    const threadGeo = new THREE.TorusGeometry(8, 1.5, 8, 16);
+    const thread = new THREE.Mesh(threadGeo, screwMat);
+    thread.position.set(L / 2 + 30, 10 + i * (screwH / 20), 0);
+    thread.rotation.x = Math.PI / 2;
+    scene.add(thread);
+  }
+
+  // === SCREW HANDLE / CRANK ===
+  const handleGeo = new THREE.CylinderGeometry(5, 5, 40, 8);
+  const handleMat = new THREE.MeshStandardMaterial({ color: 0x2ecc71, metalness: 0.7, roughness: 0.3 });
+  screwHandle = new THREE.Mesh(handleGeo, handleMat);
+  screwHandle.rotation.z = Math.PI / 2;
+  screwHandle.position.set(L / 2 + 50, screwH - 10, 0);
+  scene.add(screwHandle);
+
+  // Handle grip
+  const gripGeo = new THREE.CylinderGeometry(8, 8, 20, 8);
+  const grip = new THREE.Mesh(gripGeo, handleMat);
+  grip.position.set(L / 2 + 70, screwH - 10, 0);
+  scene.add(grip);
+
+  // === GUIDE POSTS (4 vertical guides with bases) ===
+  guideMeshes = [];
+  const guidePositions = [
+    [-L/2 - 25, -W/2 - 25],
+    [-L/2 - 25, W/2 + 25],
+    [L/2 + 25, -W/2 - 25],
+    [L/2 + 25, W/2 + 25]
+  ];
+
+  guidePositions.forEach(([gx, gz]) => {
+    // Base plate
+    const basePlateGeo = new THREE.BoxGeometry(20, 5, 20);
+    const basePlateMat = new THREE.MeshStandardMaterial({ color: 0x555555, metalness: 0.6 });
+    const basePlate = new THREE.Mesh(basePlateGeo, basePlateMat);
+    basePlate.position.set(gx, -2.5, gz);
+    basePlate.receiveShadow = true;
+    scene.add(basePlate);
+
+    // Guide post
+    const guideGeo = new THREE.CylinderGeometry(5, 5, H + 100, 12);
+    const guideMat = new THREE.MeshStandardMaterial({ color: 0xe74c3c, metalness: 0.6, roughness: 0.4 });
+    const guide = new THREE.Mesh(guideGeo, guideMat);
+    guide.position.set(gx, (H + 100) / 2 - 10, gz);
+    guide.castShadow = true;
+    scene.add(guide);
+    guideMeshes.push(guide);
+
+    // Top cap
+    const capGeo = new THREE.CylinderGeometry(7, 7, 4, 12);
+    const cap = new THREE.Mesh(capGeo, guideMat);
+    cap.position.set(gx, H + 92, gz);
+    scene.add(cap);
+  });
+
+  // === CUTTER FRAME (rectangular frame with wires) ===
+  buildCutterFrame(L, W, H, nWires);
+
+  state.cutterY = H + 40;
+}
+
+function buildCutterFrame(L, W, H, nWires) {
+  if (cutterFrame) scene.remove(cutterFrame);
+  cutterFrame = new THREE.Group();
+
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0xC0C0C0, metalness: 0.85, roughness: 0.2 });
+  const frameThickness = 8;
+
+  // Top bar (front)
+  const topBar = new THREE.Mesh(new THREE.BoxGeometry(L + 20, frameThickness, frameThickness), frameMat);
+  topBar.position.set(0, 0, -W / 2 - 10);
+  cutterFrame.add(topBar);
+
+  // Top bar (back)
+  const backBar = new THREE.Mesh(new THREE.BoxGeometry(L + 20, frameThickness, frameThickness), frameMat);
+  backBar.position.set(0, 0, W / 2 + 10);
+  cutterFrame.add(backBar);
+
+  // Side bars
+  [-1, 1].forEach(side => {
+    const sideBar = new THREE.Mesh(new THREE.BoxGeometry(frameThickness, frameThickness, W + 20), frameMat);
+    sideBar.position.set(side * (L / 2 + 10), 0, 0);
+    cutterFrame.add(sideBar);
+  });
+
+  // Cross bars for wire support (front and back)
+  [-W/2 - 10, W/2 + 10].forEach(z => {
+    const crossBar = new THREE.Mesh(new THREE.BoxGeometry(L + 20, 4, 4), frameMat);
+    crossBar.position.set(0, -4, z);
+    cutterFrame.add(crossBar);
+  });
+
+  // Wires (parallel, spanning the width)
+  wireMeshes = [];
+  const spacing = W / (nWires + 1);
+  for (let i = 1; i <= nWires; i++) {
+    const wireGeo = new THREE.CylinderGeometry(0.4, 0.4, W + 10, 8);
+    const wireMat = new THREE.MeshStandardMaterial({ color: 0xFFD700, metalness: 0.95, roughness: 0.05 });
+    const wire = new THREE.Mesh(wireGeo, wireMat);
+    wire.rotation.x = Math.PI / 2;
+    wire.position.set(0, -2, -W / 2 + spacing * i);
+    cutterFrame.add(wire);
+    wireMeshes.push(wire);
+  }
+
+  // Frame connection to screw shaft
+  const connectorGeo = new THREE.BoxGeometry(15, 15, 15);
+  const connector = new THREE.Mesh(connectorGeo, frameMat);
+  connector.position.set(L / 2 + 10, 0, 0);
+  cutterFrame.add(connector);
+
+  cutterFrame.position.set(0, H + 40, 0);
+  scene.add(cutterFrame);
+}
+
+function animate() {
+  state.animFrame = requestAnimationFrame(animate);
+
+  if (state.running && !state.jammed) {
+    const H = +document.getElementById('slCheeseH').value;
+    const speed = +document.getElementById('slSpeed').value;
+    const ts = +document.getElementById('slSlice').value;
+
+    // Move cutter down
+    const targetY = H + 40 - state.cutDepth;
+    state.cutterY += (targetY - state.cutterY) * 0.08;
+    if (cutterFrame) cutterFrame.position.y = state.cutterY;
+
+    // Rotate screw handle
+    if (screwHandle) screwHandle.rotation.x += speed * 0.003;
+
+    // Vibrate wires during cutting
+    wireMeshes.forEach((w, i) => {
+      w.position.x = Math.sin(state.time * 15 + i * 2) * 0.4;
+    });
+
+    // Show slice when cut is complete
+    if (state.cutDepth >= ts && cheeseSlice) {
+      cheeseSlice.visible = true;
+      cheeseSlice.position.y = H + ts / 2 - (state.cutDepth - ts);
+    }
+
+    // Update cheese main height (visual shrinking)
+    if (cheeseMain) {
+      const remainingH = Math.max(0, H - state.cutDepth);
+      cheeseMain.scale.y = remainingH / H;
+      cheeseMain.position.y = remainingH / 2;
+    }
+  }
+
+  renderer.render(scene, camera);
+}
+
+// ============================================================
+// CHARTS
+// ============================================================
+let chartForce, chartEnergy;
+
+function initCharts() {
+  const ctxF = document.getElementById('chartForce').getContext('2d');
+  chartForce = new Chart(ctxF, {
+    type: 'line',
+    data: {
+      labels: [],
+      datasets: [
+        { label: 'Fuerza F_c (N)', data: [], borderColor: '#3498db', backgroundColor: 'rgba(52,152,219,0.1)', fill: true, tension: 0.3, yAxisID: 'y' },
+        { label: 'Profundidad d (mm)', data: [], borderColor: '#2ecc71', backgroundColor: 'rgba(46,204,113,0.1)', fill: true, tension: 0.3, yAxisID: 'y1' }
+      ]
+    },
+    options: {
+      responsive: true, animation: { duration: 0 },
+      scales: {
+        x: { title: { display: true, text: 'Tiempo (s)', color: '#8892a8' }, ticks: { color: '#8892a8' }, grid: { color: '#1e2a45' } },
+        y: { title: { display: true, text: 'Fuerza (N)', color: '#3498db' }, ticks: { color: '#3498db' }, grid: { color: '#1e2a45' } },
+        y1: { position: 'right', title: { display: true, text: 'Profundidad (mm)', color: '#2ecc71' }, ticks: { color: '#2ecc71' }, grid: { drawOnChartArea: false } }
+      },
+      plugins: { legend: { labels: { color: '#e0e0e0' } } }
+    }
+  });
+
+  const ctxE = document.getElementById('chartEnergy').getContext('2d');
+  chartEnergy = new Chart(ctxE, {
+    type: 'line',
+    data: {
+      labels: [],
+      datasets: [
+        { label: 'Energía E_c (J)', data: [], borderColor: '#f0a500', backgroundColor: 'rgba(240,165,0,0.1)', fill: true, tension: 0.3, yAxisID: 'y' },
+        { label: 'N° Cortes', data: [], borderColor: '#e74c3c', backgroundColor: 'rgba(231,76,60,0.1)', fill: true, tension: 0.3, yAxisID: 'y1' }
+      ]
+    },
+    options: {
+      responsive: true, animation: { duration: 0 },
+      scales: {
+        x: { title: { display: true, text: 'Tiempo (s)', color: '#8892a8' }, ticks: { color: '#8892a8' }, grid: { color: '#1e2a45' } },
+        y: { title: { display: true, text: 'Energía (J)', color: '#f0a500' }, ticks: { color: '#f0a500' }, grid: { color: '#1e2a45' } },
+        y1: { position: 'right', title: { display: true, text: 'Cortes', color: '#e74c3c' }, ticks: { color: '#e74c3c' }, grid: { drawOnChartArea: false } }
+      },
+      plugins: { legend: { labels: { color: '#e0e0e0' } } }
+    }
+  });
+}
+
+// ============================================================
+// PHYSICS
+// ============================================================
+function computePhysics() {
+  const L = +document.getElementById('slCheeseL').value / 1000;
+  const W = +document.getElementById('slCheeseW').value / 1000;
+  const H = +document.getElementById('slCheeseH').value / 1000;
+  const ts = +document.getElementById('slSlice').value / 1000;
+  const vc = +document.getElementById('slSpeed').value / 1000;
+  const Tw = +document.getElementById('slTension').value;
+  const dw = +document.getElementById('slWireD').value / 1000;
+  const nw = +document.getElementById('slWires').value;
+  const sigma = +document.getElementById('slSigma').value * 1000;
+
+  const A_cut = W * dw;
+  state.force = sigma * A_cut * nw;
+  state.tension = Tw;
+  const L_wire = W;
+  state.deflection = (state.force / (2 * Tw + 0.001)) * L_wire * 1000;
+  state.power = state.force * vc;
+  state.torque = state.power / (vc / (dw / 2) + 0.001);
+  state.energy = state.force * (state.cutDepth / 1000);
+  state.volume = L * W * (state.cutDepth / 1000) * 1e6;
+  state.speed = +document.getElementById('slSpeed').value;
+  state.progress = Math.min(100, (state.cutDepth / (H * 1000)) * 100);
+
+  return { sigma, ts, L, W, H, vc, Tw, dw, nw };
+}
+
+function updateParams() {
+  const L = +document.getElementById('slCheeseL').value;
+  const W = +document.getElementById('slCheeseW').value;
+  const H = +document.getElementById('slCheeseH').value;
+  const ts = +document.getElementById('slSlice').value;
+  const vc = +document.getElementById('slSpeed').value;
+  const Tw = +document.getElementById('slTension').value;
+  const dw = +document.getElementById('slWireD').value;
+  const nw = +document.getElementById('slWires').value;
+  const sigma = +document.getElementById('slSigma').value;
+  const E_mod = +document.getElementById('slElastic').value;
+  const rho = +document.getElementById('slDensity').value;
+  const temp = +document.getElementById('slTemp').value;
+
+  document.getElementById('svCheeseL').textContent = L + ' mm';
+  document.getElementById('svCheeseW').textContent = W + ' mm';
+  document.getElementById('svCheeseH').textContent = H + ' mm';
+  document.getElementById('svSlice').textContent = ts.toFixed(1) + ' mm';
+  document.getElementById('svSpeed').textContent = vc + ' mm/s';
+  document.getElementById('svTension').textContent = Tw + ' N';
+  document.getElementById('svWireD').textContent = dw.toFixed(1) + ' mm';
+  document.getElementById('svWires').textContent = nw;
+  document.getElementById('svSigma').textContent = sigma + ' kPa';
+  document.getElementById('svElastic').textContent = E_mod + ' kPa';
+  document.getElementById('svDensity').textContent = rho + ' kg/m³';
+  document.getElementById('svTemp').textContent = temp + ' °C';
+
+  buildAll();
+  updateEquations();
+  const p = computePhysics();
+  updateTelemetry(p);
+}
+
+function updateTelemetry(p) {
+  document.getElementById('valForce').textContent = state.force.toFixed(2);
+  document.getElementById('valSpeed').textContent = state.speed.toFixed(1);
+  document.getElementById('valTension').textContent = state.tension.toFixed(2);
+  document.getElementById('valDepth').textContent = state.cutDepth.toFixed(1);
+  document.getElementById('valCuts').textContent = state.numCuts;
+  document.getElementById('valEnergy').textContent = state.energy.toFixed(4);
+  document.getElementById('valDims').textContent = `${+document.getElementById('slCheeseL').value} × ${+document.getElementById('slCheeseW').value} × ${+document.getElementById('slCheeseH').value} mm`;
+  document.getElementById('valSlice').textContent = (+document.getElementById('slSlice').value).toFixed(1) + ' mm';
+  document.getElementById('valPower').textContent = `${state.power.toFixed(1)} W | ${state.torque.toFixed(3)} N·m`;
+  document.getElementById('valDeflection').textContent = state.deflection.toFixed(4) + ' mm';
+
+  const totalVol = (+document.getElementById('slCheeseL').value / 1000) * (+document.getElementById('slCheeseW').value / 1000) * (+document.getElementById('slCheeseH').value / 1000) * 1e6;
+  const pct = totalVol > 0 ? ((state.volume / totalVol) * 100).toFixed(1) : 0;
+  document.getElementById('valVolume').textContent = `${state.volume.toFixed(2)} cm³ (${pct}% completado)`;
+  document.getElementById('progressPct').textContent = state.progress.toFixed(1) + '%';
+  document.getElementById('progressFill').style.width = state.progress + '%';
+}
+
+function updateEquations() {
+  const Fc = state.force.toFixed(2);
+  const Tw = document.getElementById('slTension').value;
+  const delta = state.deflection.toFixed(4);
+  const Pc = state.power.toFixed(2);
+  const Ec = state.energy.toFixed(4);
+  const H = +document.getElementById('slCheeseH').value;
+  const ts = +document.getElementById('slSlice').value;
+  const nSlices = Math.floor(H / ts);
+  const Vc = state.volume.toFixed(2);
+  const dw = +document.getElementById('slWireD').value / 1000;
+  const nw = +document.getElementById('slWires').value;
+  const tau = (state.force / (Math.PI * (dw / 2) ** 2 * nw)).toFixed(0);
+
+  katex.render(`F_c = \\sigma_c \\cdot W \\cdot d_w \\cdot n_w = ${Fc} \\text{ N}`, document.getElementById('eq1'), { throwOnError: false });
+  katex.render(`T_w \\geq \\frac{F_c}{2} = ${(state.force / 2).toFixed(2)} \\text{ N}`, document.getElementById('eq2'), { throwOnError: false });
+  katex.render(`\\delta = \\frac{F_c \\cdot L_w}{2 T_w} = ${delta} \\text{ mm}`, document.getElementById('eq3'), { throwOnError: false });
+  katex.render(`P_c = F_c \\cdot v_c = ${Pc} \\text{ W}`, document.getElementById('eq4'), { throwOnError: false });
+  katex.render(`E_c = F_c \\cdot d = ${Ec} \\text{ J}`, document.getElementById('eq5'), { throwOnError: false });
+  katex.render(`n_s = \\lfloor H/t_s \\rfloor = ${nSlices} \\text{ rebanadas}`, document.getElementById('eq6'), { throwOnError: false });
+  katex.render(`V_c = L \\cdot W \\cdot d = ${Vc} \\text{ cm}^3`, document.getElementById('eq7'), { throwOnError: false });
+  katex.render(`\\tau = \\frac{F_c}{n_w \\pi (d_w/2)^2} = ${tau} \\text{ Pa}`, document.getElementById('eq8'), { throwOnError: false });
+}
+
+// ============================================================
+// SIMULATION
+// ============================================================
+function startSimulation() {
+  if (state.running) return;
+  state.running = true;
+  state.jammed = false;
+  document.getElementById('statusBadge').textContent = 'CORTANDO...';
+  document.getElementById('statusBadge').className = 'status-badge status-cutting';
+  document.getElementById('modeBadge').textContent = 'SIMULACIÓN ACTIVA';
+  document.getElementById('modeBadge').style.background = '#f0a500';
+
+  const H = +document.getElementById('slCheeseH').value;
+  const ts = +document.getElementById('slSlice').value;
+  const speed = +document.getElementById('slSpeed').value;
+  let lastTime = performance.now();
+
+  function simStep(now) {
+    if (!state.running) return;
+    const dt = (now - lastTime) / 1000;
+    lastTime = now;
+    state.time += dt;
+
+    if (!state.jammed) {
+      state.cutDepth += speed * dt;
+
+      if (state.cutDepth >= ts) {
+        state.cutDepth = 0;
+        state.numCuts++;
+        // Reset visual
+        if (cheeseMain) { cheeseMain.scale.y = 1; cheeseMain.position.y = H / 2; }
+        if (cheeseSlice) cheeseSlice.visible = false;
+        buildCutterFrame(+document.getElementById('slCheeseL').value, +document.getElementById('slCheeseW').value, H, +document.getElementById('slWires').value);
+      }
+    }
+
+    const p = computePhysics();
+    updateTelemetry(p);
+
+    if (Math.floor(state.time * 10) % 2 === 0) {
+      chartForce.data.labels.push(state.time.toFixed(1));
+      chartForce.data.datasets[0].data.push(state.force);
+      chartForce.data.datasets[1].data.push(state.cutDepth);
+      if (chartForce.data.labels.length > 100) { chartForce.data.labels.shift(); chartForce.data.datasets[0].data.shift(); chartForce.data.datasets[1].data.shift(); }
+      chartForce.update('none');
+
+      chartEnergy.data.labels.push(state.time.toFixed(1));
+      chartEnergy.data.datasets[0].data.push(state.energy);
+      chartEnergy.data.datasets[1].data.push(state.numCuts);
+      if (chartEnergy.data.labels.length > 100) { chartEnergy.data.labels.shift(); chartEnergy.data.datasets[0].data.shift(); chartEnergy.data.datasets[1].data.shift(); }
+      chartEnergy.update('none');
+    }
+
+    state.animFrame = requestAnimationFrame(simStep);
+  }
+  state.animFrame = requestAnimationFrame(simStep);
+}
+
+function stopSimulation() {
+  state.running = false;
+  state.jammed = false;
+  if (state.animFrame) cancelAnimationFrame(state.animFrame);
+  document.getElementById('statusBadge').textContent = 'DETENIDO';
+  document.getElementById('statusBadge').className = 'status-badge status-stopped';
+  document.getElementById('modeBadge').textContent = 'MODO SIMULACIÓN';
+  document.getElementById('modeBadge').style.background = '#e74c3c';
+}
+
+function simulateJam() {
+  state.jammed = true;
+  document.getElementById('statusBadge').textContent = '⚠ ATASCO!';
+  document.getElementById('statusBadge').className = 'status-badge status-stopped';
+  gsap.to('#statusBadge', { backgroundColor: '#e74c3c', duration: 0.3, yoyo: true, repeat: 5 });
+  gsap.to(scene.position, { x: 3, duration: 0.05, yoyo: true, repeat: 10, onComplete: () => { scene.position.x = 0; } });
+}
+
+function resetSimulation() {
+  stopSimulation();
+  state.time = 0; state.cutDepth = 0; state.numCuts = 0;
+  state.energy = 0; state.force = 0; state.volume = 0; state.progress = 0;
+
+  chartForce.data.labels = []; chartForce.data.datasets[0].data = []; chartForce.data.datasets[1].data = []; chartForce.update();
+  chartEnergy.data.labels = []; chartEnergy.data.datasets[0].data = []; chartEnergy.data.datasets[1].data = []; chartEnergy.update();
+
+  document.getElementById('statusBadge').textContent = 'LISTO PARA CORTAR';
+  document.getElementById('statusBadge').className = 'status-badge status-ready';
+  document.getElementById('modeBadge').textContent = 'MODO SIMULACIÓN';
+  document.getElementById('modeBadge').style.background = '#2ecc71';
+
+  buildAll();
+  updateParams();
+}
+
+function captureScreenshot() {
+  html2canvas(document.body, { backgroundColor: '#0a0e17', scale: 1 }).then(canvas => {
+    const link = document.createElement('a');
+    link.download = 'cortadora_queso_hmi_' + Date.now() + '.png';
+    link.href = canvas.toDataURL();
+    link.click();
+  });
+}
+
+document.getElementById('modeSelect').addEventListener('change', function() {
+  if (this.value === 'live') {
+    document.getElementById('modeBadge').textContent = 'MODO EN VIVO';
+    document.getElementById('modeBadge').style.background = '#3498db';
+  } else {
+    document.getElementById('modeBadge').textContent = 'MODO SIMULACIÓN';
+    document.getElementById('modeBadge').style.background = '#2ecc71';
+  }
+});
+
+window.addEventListener('load', () => { initThree(); initCharts(); updateParams(); });
+window.addEventListener('resize', () => {
+  const canvas = document.getElementById('three-canvas');
+  camera.aspect = canvas.clientWidth / canvas.clientHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(canvas.clientWidth, canvas.clientHeight);
+});
+</script>
+</body>
+</html>
