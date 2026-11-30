@@ -1,1 +1,0 @@
-# Cortadora_dequeso
